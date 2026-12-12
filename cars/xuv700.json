@@ -16,7 +16,11 @@
  "volumetric_efficiency": 0.85,
  "rpm_max": 7000,
  "redline": 6000,
- "fuel_price": 103.0,
+ "fuel_options": [
+  {"id": "normal", "name": "Normal", "price": 111.68},
+  {"id": "xp95", "name": "XP95", "price": 120.37}
+ ],
+ "fuel_default": "normal",
  "currency": "₹",
  "match": {
   "vin_prefix": "MA1"

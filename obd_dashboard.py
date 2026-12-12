@@ -221,10 +221,43 @@ class Trip:
         self.car = cars.active_id()
         self.FILE = os.path.join(cars.car_dir(), "trip_last.json")
         self.FILL_FILE = os.path.join(cars.car_dir(), "fuel_calibration.json")
+        self.FUEL_FILE = os.path.join(cars.car_dir(), "fuel_choice.json")
+        # Optional named fuels with their own prices (e.g. normal and premium petrol). The choice is kept
+        # with the car's data in logs/, not in the tracked profile, so switching never edits cars/*.json.
+        self.fuel_options = [{"id": str(o["id"]), "name": str(o.get("name") or o["id"]), "price": float(o["price"])}
+                             for o in p.get("fuel_options") or [] if o.get("id") and o.get("price") is not None]
+        self.fuel_id = self.fuel_name = None
+        if self.fuel_options:
+            self.use_fuel(self.load_fuel_choice() or p.get("fuel_default"))
         self.fill = self.load_fill()
         self.fill_t = None
         self.fill_saved = 0
         self.reset()
+
+    # ---- fuel choice: which of the car's fuel options is in the tank, and so what a litre costs ----
+
+    def use_fuel(self, fid):
+        """Price fuel as this option. An unknown id (e.g. a stale saved choice) falls back to the first option."""
+        o = next((o for o in self.fuel_options if o["id"] == fid), self.fuel_options[0])
+        self.fuel_id, self.fuel_name, self.price = o["id"], o["name"], o["price"]
+
+    def set_fuel(self, fid):
+        """Switch fuel from the dashboard and remember it for the next start."""
+        if not any(o["id"] == fid for o in self.fuel_options):
+            raise ValueError(f"no fuel option {fid!r} for this car")
+        self.use_fuel(fid)
+        try:
+            with open(self.FUEL_FILE, "w") as f:
+                json.dump({"fuel": fid, "at": time.time()}, f)
+        except Exception:
+            pass
+
+    def load_fuel_choice(self):
+        try:
+            with open(self.FUEL_FILE) as f:
+                return json.load(f).get("fuel")
+        except Exception:
+            return None
 
     # ---- fill-to-fill calibration: real litres pumped vs litres estimated since the last full tank ----
 
@@ -402,6 +435,7 @@ class Trip:
         d["cost"] = round(d["fuel_l"] * self.price, 2)
         d["currency"] = self.cur
         d["price"] = self.price
+        d["fuel_id"], d["fuel_name"], d["fuel_options"] = self.fuel_id, self.fuel_name, self.fuel_options
         d["avg_kmpl"] = round(d["distance_km"] / d["fuel_l"], 1) if d["fuel_l"] > 0.02 and d["distance_km"] > 0.2 else None
         d["fuel_l"] = round(d["fuel_l"], 3)
         d["distance_km"] = round(d["distance_km"], 2)
@@ -1704,6 +1738,17 @@ class Handler(BaseHTTPRequestHandler):
                 READER.switch_car(cid)
             except ValueError as e:
                 return self.send(400, json.dumps({"error": str(e)}))
+            return self.send(200, '{"ok":true}')
+        if u.path == "/api/fuel":
+            err = None
+            with STATE.lock:
+                try:
+                    STATE.trip.set_fuel(qs.get("id", [""])[0])
+                    STATE.bump()
+                except ValueError as e:
+                    err = str(e)
+            if err:
+                return self.send(400, json.dumps({"error": err}))
             return self.send(200, '{"ok":true}')
         if u.path == "/api/fill/start":
             with STATE.lock:
