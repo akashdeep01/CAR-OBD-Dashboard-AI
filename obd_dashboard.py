@@ -249,8 +249,8 @@ class Trip:
         try:
             with open(self.FUEL_FILE, "w") as f:
                 json.dump({"fuel": fid, "at": time.time()}, f)
-        except Exception:
-            pass
+        except OSError as e:            # still priced correctly now; only the next start won't remember it
+            print(f"could not save the fuel choice ({e}); it will reset on the next start", flush=True)
 
     def load_fuel_choice(self):
         try:
