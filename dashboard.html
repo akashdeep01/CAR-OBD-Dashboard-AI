@@ -270,8 +270,8 @@ input:focus-visible,select:focus-visible,.btn:focus-visible,.i:focus-visible,nav
 <body>
 <header>
   <div class="wrap bar">
-    <svg class="logo" id="logoHyundai" viewBox="0 0 64 40" role="img" aria-label="Hyundai"><ellipse cx="32" cy="20" rx="29.5" ry="17.5" fill="none" stroke="currentColor" stroke-width="3"/>
-      <path d="M19.5 8.6 24.6 8.2 20.4 31.8 15.3 31.4Z M44.4 8.2 49.5 8.6 44.7 31.4 39.6 31.8Z M22.3 21.2 43.6 17.2 43 20.4 21.7 24.6Z" fill="currentColor"/></svg><svg class="logo" id="logoSuzuki" viewBox="0 0 64 40" role="img" aria-label="Suzuki" hidden><path d="M44 5H24L13 15l13 6-12 14h26l11-10-13-6z" fill="none" stroke="currentColor" stroke-width="0"/><path d="M45.5 4.5H25.2L12.6 15.4 34.8 22.1 26 28.3h-8.4l-4.6 7.2h20.3l12.6-10.9-22.2-6.7 8.8-6.2h8.4z" fill="currentColor"/></svg>
+    <svg class="logo" id="logoHyundai" data-logo="hyundai" viewBox="0 0 64 40" role="img" aria-label="Hyundai"><ellipse cx="32" cy="20" rx="29.5" ry="17.5" fill="none" stroke="currentColor" stroke-width="3"/>
+      <path d="M19.5 8.6 24.6 8.2 20.4 31.8 15.3 31.4Z M44.4 8.2 49.5 8.6 44.7 31.4 39.6 31.8Z M22.3 21.2 43.6 17.2 43 20.4 21.7 24.6Z" fill="currentColor"/></svg><svg class="logo" id="logoSuzuki" data-logo="suzuki" viewBox="0 0 64 40" role="img" aria-label="Suzuki" hidden><path d="M44 5H24L13 15l13 6-12 14h26l11-10-13-6z" fill="none" stroke="currentColor" stroke-width="0"/><path d="M45.5 4.5H25.2L12.6 15.4 34.8 22.1 26 28.3h-8.4l-4.6 7.2h20.3l12.6-10.9-22.2-6.7 8.8-6.2h8.4z" fill="currentColor"/></svg><svg class="logo" id="logoMahindra" data-logo="mahindra" viewBox="0 0 64 40" role="img" aria-label="Mahindra" hidden><path d="M9 34 21.5 7 32 25.5 42.5 7 55 34" fill="none" stroke="currentColor" stroke-width="4.2" stroke-linejoin="miter" stroke-linecap="square"/></svg>
     <div class="brand"><b id="carName">Car Live</b><span id="carSub">Live data from the car's computers</span></div>
     <div class="pill"><span class="dot" id="dot"></span><span id="connText">Starting</span></div>
     <select class="btn" id="carSel" title="Switch car profile" aria-label="Car profile"></select>
@@ -479,11 +479,25 @@ const F = {
   ACCELERATOR_POS_E:{label:"Accelerator pedal sensor 2", more:true, info:"The pedal also has two sensors for safety. This one should match the first."},
   THROTTLE_ACTUATOR:{label:"Throttle motor command", more:true, info:"How far the engine computer is telling the electric throttle motor to open."},
   FUEL_LEVEL:{label:"Fuel level (not reported)", more:true, info:"This car doesn't share its fuel gauge over standard OBD, so this reads 0."},
+  FUEL_RAIL_PRESSURE_DIRECT:{label:"Fuel injection pressure", group:"Fuel & air", info:"Pressure in the fuel rail that feeds the injectors. On a direct-injection engine the injectors spray petrol straight into the cylinders, so a high-pressure pump driven by the engine raises it far above an ordinary fuel pump's.", normal:"Lowest at idle and rising with load. A reading that can't keep up under hard acceleration points to the high-pressure pump."},
 };
+// Car-specific wording, applied once the car profile is known (a car change reloads the page).
+function applyProfile(p){
+  const red = p.redline || 6500, max = p.rpm_max || 7000;
+  buildGauge($("g-rpm"), {key:"RPM", label:"Engine speed", unit:"rpm", max, major:Math.round(max / 1000), red, tickLabel:v => v/1000});
+  if (p.redline) F.RPM.normal = `About 650–850 rpm at idle once warm. This engine's red zone starts at ${p.redline.toLocaleString()} rpm.`;
+  if (p.turbo){
+    F.INTAKE_PRESSURE.info = "Air pressure inside the engine's intake, after the turbocharger. At idle the throttle is nearly closed, so the engine 'sucks' and the pressure is low. Under load the turbo pushes it above outside air pressure: that extra is the boost.";
+    F.INTAKE_PRESSURE.normal = "About 30–45 kPa at idle, around outside air pressure (about 100 kPa) at light throttle, well above it when the turbo is boosting. Standard OBD tops out at 255 kPa.";
+    F.ENGINE_LOAD.normal = "15–30% at idle, close to 100% with your foot flat on the pedal. A turbo engine reaches high load at low rpm.";
+    INFO.mileage.d = "Kilometres per litre, estimated from how much air the engine breathes (intake pressure × engine speed ÷ air temperature). Intake pressure includes the turbo's boost, so the estimate follows it. Petrol engines burn a fixed ratio of air to fuel, so air in tells you fuel used.";
+  }
+}
 const DERIVED = {
   AFR_MEASURED:{label:"Measured air-fuel ratio", info:"Kilograms of air per kilogram of petrol actually being burned right now, from the wideband sensor. 14.7 is perfect."},
   AFR_COMMANDED:{label:"Air-fuel ratio", info:"Kilograms of air for every kilogram of petrol the engine is aiming for. 14.7 is perfect."},
   MANIFOLD_VACUUM:{label:"Engine vacuum", info:"How hard the engine is 'sucking' on the intake: outside pressure minus intake pressure. High at idle, near zero at full throttle."},
+  BOOST_PRESSURE:{label:"Turbo boost", info:"Intake pressure minus outside air pressure. Below zero the engine is sucking air in through a partly closed throttle (idle, cruising); above zero the turbocharger is pushing extra air in. 1 bar is about 14.5 psi. Standard OBD can't report intake pressure above 255 kPa, so very hard acceleration may read flat at the top."},
   TOTAL_FUEL_TRIM_1:{label:"Total fuel correction", info:"Instant plus learned fuel correction together. Within ±10% means the fuel system is healthy."},
   FUEL_FLOW_EST:{label:"Fuel flow (estimate)", info:"Estimated petrol use per hour."},
   ECONOMY_EST:{label:"Fuel economy (estimate)", info:"Estimated kilometres per litre right now."},
@@ -1195,8 +1209,9 @@ let lastCarId = null;
 function renderBrand(s){
   const p = (s.vehicle && s.vehicle.profile) || {};
   if (p.id && lastCarId && p.id !== lastCarId){ location.reload(); return; }      // car changed (auto-detected)
+  if (p.id && !lastCarId) applyProfile(p);
   if (p.id){ lastCarId = p.id; if ($("carSel").value !== p.id && carsLoaded) $("carSel").value = p.id; }
-  $("logoHyundai").toggleAttribute("hidden", p.logo !== "hyundai"); $("logoSuzuki").toggleAttribute("hidden", p.logo !== "suzuki");
+  document.querySelectorAll("svg.logo[data-logo]").forEach(e => e.toggleAttribute("hidden", e.dataset.logo !== p.logo));
   document.querySelectorAll(".mk").forEach(e => e.textContent = p.make || "Maker");
   document.querySelectorAll(".car").forEach(e => e.textContent = p.short || "car");
   if (p.name){ $("carName").textContent = p.name + " Live"; document.title = p.name + " Live"; $("carSub").textContent = [p.variant, p.year].filter(Boolean).join(" · ") + " · live from the car's computers"; }

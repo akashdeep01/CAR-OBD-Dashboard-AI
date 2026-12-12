@@ -170,15 +170,16 @@ class State:
                 "status": self.status, "status_cycle": self.status_cycle, "dtcs": self.dtcs,
                 "freeze": self.freeze, "mode06": self.mode06, "mode06_updated": self.mode06_updated,
                 "supported": self.supported, "unknown": self.unknown, "sniff": self.sniff, "modules": self.modules, "re": self.re, "watch": self.watch,
-                "derived": derived(self.live), "trip": self.trip.snapshot(),
+                "derived": derived(self.live, (self.vehicle or {}).get("profile") or {}), "trip": self.trip.snapshot(),
             }
             if history:
                 d["history"] = {k: list(v) for k, v in self.history.items()}
             return json.dumps(d, default=str)
 
 
-def derived(live):
+def derived(live, profile=None):
     g = lambda n: (live.get(n) or {}).get("value")
+    turbo = bool((profile or {}).get("turbo"))
     out = []
     ml = g("O2_S1_LAMBDA")
     if ml is not None:
@@ -188,7 +189,10 @@ def derived(live):
         out.append({"name": "AFR_COMMANDED", "desc": "Commanded air-fuel ratio (petrol, λ × 14.7)", "value": round(lam * 14.7, 2), "unit": ":1"})
     mapk, baro = g("INTAKE_PRESSURE"), g("BAROMETRIC_PRESSURE")
     if mapk is not None and baro is not None:
-        out.append({"name": "MANIFOLD_VACUUM", "desc": "Manifold vacuum (baro − MAP)", "value": round(baro - mapk, 1), "unit": "kPa"})
+        if turbo:       # a turbo pushes intake pressure above outside air: show boost (negative = vacuum)
+            out.append({"name": "BOOST_PRESSURE", "desc": "Turbo boost (MAP − baro; below zero = vacuum)", "value": round((mapk - baro) / 100.0, 2), "unit": "bar"})
+        else:
+            out.append({"name": "MANIFOLD_VACUUM", "desc": "Manifold vacuum (baro − MAP)", "value": round(baro - mapk, 1), "unit": "kPa"})
     st, lt = g("SHORT_FUEL_TRIM_1"), g("LONG_FUEL_TRIM_1")
     if st is not None and lt is not None:
         out.append({"name": "TOTAL_FUEL_TRIM_1", "desc": "Total fuel trim bank 1 (short + long)", "value": round(st + lt, 2), "unit": "%"})
@@ -1015,7 +1019,7 @@ class CarReader(threading.Thread):
 
     def scanner(self):
         import hyundai
-        return hyundai.Scanner(self, log=lambda m: print(m, flush=True), make=car_profile().get("make", "Hyundai"))
+        return hyundai.Scanner(self, log=lambda m: print(m, flush=True), make=car_profile().get("make", ""))
 
     def scan_modules(self):
         import hyundai
@@ -1440,11 +1444,12 @@ class DemoReader(threading.Thread):
             s.supported = [{"mode": 1, "pid": i, "name": n, "desc": d, "polled": True, "note": ""} for i, (n, d, u) in enumerate(spec)]
             s.dtcs = {"stored": [], "pending": [], "permanent": [], "updated": time.time()}
         t0 = time.time()
+        boost = 90 if car_profile().get("turbo") else 0     # kPa above the NA curve at full pull
         while True:
             t = time.time() - t0
             rpm = 750 + 1800 * max(0, math.sin(t / 9)) + random.uniform(-20, 20)
             vals = {"RPM": rpm, "SPEED": max(0, 60 * math.sin(t / 9)), "ENGINE_LOAD": 20 + rpm / 120, "COOLANT_TEMP": 88,
-                    "INTAKE_TEMP": 45, "INTAKE_PRESSURE": 35 + rpm / 60, "TIMING_ADVANCE": 8 + 10 * math.sin(t / 3),
+                    "INTAKE_TEMP": 45, "INTAKE_PRESSURE": 35 + rpm / 60 + boost * max(0, math.sin(t / 9)), "TIMING_ADVANCE": 8 + 10 * math.sin(t / 3),
                     "THROTTLE_POS": 13 + 30 * max(0, math.sin(t / 9)), "SHORT_FUEL_TRIM_1": random.uniform(-4, 4),
                     "LONG_FUEL_TRIM_1": 3.1, "O2_B1S1": 0.45 + 0.4 * math.sin(t * 2.5), "O2_B1S2": 0.7,
                     "CONTROL_MODULE_VOLTAGE": 14.1 + random.uniform(-0.05, 0.05), "BAROMETRIC_PRESSURE": 100,
